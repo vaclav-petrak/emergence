@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergence Lab | Collective Behavior Visualizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=JetBrains+Mono:wght@400;700&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050505;
+            font-family: 'Inter', sans-serif;
+            color: #e5e5e5;
+        }
+
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 0;
+        }
+
+        /* Glassmorphism UI */
+        .glass-panel {
+            background: rgba(20, 20, 25, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        .slider-thumb::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #6366f1;
+            cursor: pointer;
+            border: 2px solid #1e1b4b;
+        }
+
+        .slider-track {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 4px;
+            border-radius: 2px;
+            background: #334155;
+            outline: none;
+        }
+
+        /* Custom Scrollbar for panel */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.2);
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.2);
+            border-radius: 3px;
+        }
+        
+        .mode-btn.active {
+            background-color: #4f46e5;
+            border-color: #818cf8;
+            color: white;
+            box-shadow: 0 0 15px rgba(79, 70, 229, 0.4);
+        }
+
+        #intro-overlay {
+            transition: opacity 0.5s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Canvas -->
+    <canvas id="simCanvas"></canvas>
+
+    <!-- UI Overlay -->
+    <div class="absolute top-0 left-0 w-full h-full pointer-events-none z-10 flex flex-col justify-between p-4 md:p-6">
+        
+        <!-- Header -->
+        <div class="pointer-events-auto flex justify-between items-start">
+            <div>
+                <h1 class="text-3xl md:text-4xl font-bold tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 drop-shadow-lg">
+                    EMERGENCE LAB
+                </h1>
+                <p class="text-xs md:text-sm text-gray-400 font-mono mt-1">Interactive Collective Behavior Models</p>
+            </div>
+            
+            <button onclick="toggleControls()" class="md:hidden glass-panel p-2 rounded-lg text-white">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- Controls Sidebar -->
+        <div id="controls-panel" class="pointer-events-auto glass-panel rounded-xl p-5 w-full md:w-80 max-h-[80vh] overflow-y-auto custom-scroll hidden md:block absolute md:relative right-0 top-20 md:top-auto transform transition-transform duration-300">
+            
+            <!-- Mode Selector -->
+            <div class="mb-6">
+                <label class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3 block">Select Model</label>
+                <div class="grid grid-cols-3 gap-2">
+                    <button onclick="setMode('boids')" id="btn-boids" class="mode-btn active glass-panel py-2 px-1 text-xs font-semibold rounded hover:bg-white/10 transition-all">BOIDS</button>
+                    <button onclick="setMode('swarm')" id="btn-swarm" class="mode-btn glass-panel py-2 px-1 text-xs font-semibold rounded hover:bg-white/10 transition-all">SWARM</button>
+                    <button onclick="setMode('grid')" id="btn-grid" class="mode-btn glass-panel py-2 px-1 text-xs font-semibold rounded hover:bg-white/10 transition-all">NEURAL</button>
+                </div>
+            </div>
+
+            <!-- Dynamic Controls -->
+            <div id="dynamic-controls" class="space-y-5">
+                <!-- Injected via JS -->
+            </div>
+
+            <div class="mt-8 pt-4 border-t border-white/10 text-xs text-gray-500 text-center">
+                <p>Click & Drag to Interact</p>
+                <p class="mt-1 font-mono text-[10px] opacity-50">v1.0.0 // WEBGL_ENABLED</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Intro / Info Overlay -->
+    <div id="intro-overlay" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm transition-opacity duration-500 pointer-events-auto">
+        <div class="glass-panel p-8 rounded-2xl max-w-lg mx-4 text-center border border-indigo-500/30 shadow-[0_0_50px_rgba(79,70,229,0.2)]">
+            <h2 class="text-2xl font-bold mb-4 text-white">Welcome to Emergence Lab</h2>
+            <p class="text-gray-300 mb-6 leading-relaxed">
+                Explore the beauty of collective behavior. Complex patterns arise from simple rules.
+            </p>
+            <ul class="text-left text-sm text-gray-400 mb-8 space-y-2 font-mono bg-black/30 p-4 rounded-lg">
+                <li class="flex items-center"><span class="w-2 h-2 rounded-full bg-indigo-500 mr-2"></span> <b>Boids:</b> Flocking simulation (Separation, Alignment, Cohesion).</li>
+                <li class="flex items-center"><span class="w-2 h-2 rounded-full bg-pink-500 mr-2"></span> <b>Swarm:</b> Particle physics fluid dynamics.</li>
+                <li class="flex items-center"><span class="w-2 h-2 rounded-full bg-emerald-500 mr-2"></span> <b>Neural:</b> Cellular automata (Game of Life variant).</li>
+            </ul>
+            <button onclick="dismissIntro()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-full transition-all transform hover:scale-105 shadow-lg hover:shadow-indigo-500/50">
+                Start Simulation
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Configuration & State ---
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false }); // Optimize
+        let width, height;
+        let animationId;
+        
+        // Simulation State
+        let mode = 'boids'; // 'boids', 'swarm', 'grid'
+        let particles = [];
+        let grid = [];
+        let cols, rows;
+        const cellSize = 10;
+        
+        // Mouse State
+        const mouse = { x: -1000, y: -1000, down: false };
+
+        // Configuration Objects (Reactive)
+        const config = {
+            boids: {
+                count: 350,
+                speed: 4,
+                perceptionRadius: 50,
+                separation: 1.5,
+                alignment: 1.0,
+                cohesion: 1.0,
+                color: '#6366f1' // Indigo
+            },
+            swarm: {
+                count: 1500,
+                friction: 0.96,
+                gravity: 0.15,
+                mouseRepel: false,
+                trail: true
+            },
+            grid: {
+                density: 0.2,
+                speed: 5, // frames to skip
+                fade: true,
+                colorInfo: 'Age Based'
+            }
+        };
+
+        // --- Core Engine ---
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            if (mode === 'grid') initGrid();
+        }
+
+        window.addEventListener('resize', resize);
+        
+        // Mouse Interactions
+        window.addEventListener('mousemove', e => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        window.addEventListener('mousedown', () => mouse.down = true);
+        window.addEventListener('mouseup', () => mouse.down = false);
+        window.addEventListener('touchstart', e => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.down = true;
+        });
+        window.addEventListener('touchend', () => mouse.down = false);
+
+        // --- Classes ---
+
+        class Vector {
+            constructor(x, y) { this.x = x; this.y = y; }
+            add(v) { this.x += v.x; this.y += v.y; return this; }
+            sub(v) { this.x -= v.x; this.y -= v.y; return this; }
+            mult(n) { this.x *= n; this.y *= n; return this; }
+            div(n) { this.x /= n; this.y /= n; return this; }
+            mag() { return Math.sqrt(this.x * this.x + this.y * this.y); }
+            setMag(n) { this.normalize().mult(n); return this; }
+            normalize() {
+                let m = this.mag();
+                if (m !== 0) this.div(m);
+                return this;
+            }
+            limit(max) {
+                if (this.mag() > max) this.normalize().mult(max);
+                return this;
+            }
+            static dist(v1, v2) { return Math.sqrt((v1.x - v2.x)**2 + (v1.y - v2.y)**2); }
+            static sub(v1, v2) { return new Vector(v1.x - v2.x, v1.y - v2.y); }
+        }
+
+        class Boid {
+            constructor() {
+                this.pos = new Vector(Math.random() * width, Math.random() * height);
+                this.vel = new Vector(Math.random() * 2 - 1, Math.random() * 2 - 1);
+                this.vel.setMag(Math.random() * 2 + 2);
+                this.acc = new Vector(0, 0);
+                this.maxForce = 0.2;
+                this.hue = Math.random() * 60 + 220; // Blue/Purple range
+            }
+
+            edges() {
+                if (this.pos.x > width) this.pos.x = 0;
+                else if (this.pos.x < 0) this.pos.x = width;
+                if (this.pos.y > height) this.pos.y = 0;
+                else if (this.pos.y < 0) this.pos.y = height;
+            }
+
+            flock(boids) {
+                let perception = config.boids.perceptionRadius;
+                let steering = new Vector(0,0);
+                let align = new Vector(0,0);
+                let cohesion = new Vector(0,0);
+                let separation = new Vector(0,0);
+                let total = 0;
+
+                // Optimization: Don't check every boid if count is huge (simple sampling for demo)
+                // For N=350, N^2 is fine on modern devices.
+                
+                for (let other of boids) {
+                    let d = Vector.dist(this.pos, other.pos);
+                    if (other !== this && d < perception) {
+                        align.add(other.vel);
+                        cohesion.add(other.pos);
+                        
+                        let diff = Vector.sub(this.pos, other.pos);
+                        diff.div(d * d); // Weight by distance
+                        separation.add(diff);
+                        total++;
+                    }
+                }
+
+                if (total > 0) {
+                    align.div(total).setMag(config.boids.speed).sub(this.vel).limit(this.maxForce);
+                    cohesion.div(total).sub(this.pos).setMag(config.boids.speed).sub(this.vel).limit(this.maxForce);
+                    separation.div(total).setMag(config.boids.speed).sub(this.vel).limit(this.maxForce);
+                }
+
+                // Mouse interaction (Predator/Attractor)
+                let mouseV = new Vector(mouse.x, mouse.y);
+                let dMouse = Vector.dist(this.pos, mouseV);
+                if (dMouse < 150 && mouse.x > 0) {
+                    let force = Vector.sub(this.pos, mouseV);
+                    if (mouse.down) force.mult(-1); // Attract if clicked
+                    force.setMag(config.boids.speed * 2).sub(this.vel).limit(this.maxForce * 2);
+                    this.acc.add(force.mult(2));
+                }
+
+                this.acc.add(align.mult(config.boids.alignment));
+                this.acc.add(cohesion.mult(config.boids.cohesion));
+                this.acc.add(separation.mult(config.boids.separation));
+            }
+
+            update() {
+                this.pos.add(this.vel);
+                this.vel.add(this.acc);
+                this.vel.limit(config.boids.speed);
+                this.acc.mult(0);
+                this.edges();
+            }
+
+            show() {
+                ctx.beginPath();
+                ctx.translate(this.pos.x, this.pos.y);
+                let angle = Math.atan2(this.vel.y, this.vel.x);
+                ctx.rotate(angle);
+                
+                // Draw Triangle
+                ctx.moveTo(6, 0);
+                ctx.lineTo(-4, 3);
+                ctx.lineTo(-4, -3);
+                ctx.lineTo(6, 0);
+                
+                ctx.fillStyle = `hsl(${this.hue}, 80%, 60%)`;
+                ctx.fill();
+                
+                ctx.rotate(-angle);
+                ctx.translate(-this.pos.x, -this.pos.y);
+            }
+        }
+
+        class SwarmParticle {
+            constructor() {
+                this.pos = new Vector(Math.random() * width, Math.random() * height);
+                this.vel = new Vector(0, 0);
+                this.acc = new Vector(0, 0);
+                this.size = Math.random() * 2 + 1;
+                this.color = `hsla(${Math.random()*40 + 280}, 90%, 60%, 0.8)`; // Pink/Purple
+            }
+
+            update() {
+                let mouseV = new Vector(mouse.x, mouse.y);
+                if (mouse.x < 0) mouseV = new Vector(width/2, height/2); // Center default
+
+                let dir = Vector.sub(mouseV, this.pos);
+                let d = dir.mag();
+                dir.normalize();
+
+                if (mouse.down) dir.mult(-1); // Repel on click
+
+                let force = config.swarm.gravity;
+                dir.mult(force * 50 / (d + 10)); // Gravity well math
+
+                this.acc.add(dir);
+                
+                // Noise / Jitter
+                this.acc.add(new Vector((Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5));
+
+                this.vel.add(this.acc);
+                this.vel.mult(config.swarm.friction);
+                this.pos.add(this.vel);
+                this.acc.mult(0);
+
+                // Bounds
+                if(this.pos.x < 0 || this.pos.x > width || this.pos.y < 0 || this.pos.y > height) {
+                    if(Math.random() > 0.9) {
+                        this.pos.x = Math.random() * width;
+                        this.pos.y = Math.random() * height;
+                        this.vel.mult(0);
+                    }
+                }
+            }
+
+            show() {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.pos.x, this.pos.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // --- Logic Hooks ---
+
+        function initBoids() {
+            particles = [];
+            for (let i = 0; i < config.boids.count; i++) {
+                particles.push(new Boid());
+            }
+        }
+
+        function initSwarm() {
+            particles = [];
+            for (let i = 0; i < config.swarm.count; i++) {
+                particles.push(new SwarmParticle());
+            }
+        }
+
+        function initGrid() {
+            cols = Math.ceil(width / cellSize);
+            rows = Math.ceil(height / cellSize);
+            grid = new Array(cols).fill(null).map(() => new Array(rows).fill(0));
+            
+            // Randomize
+            for(let i=0; i<cols; i++) {
+                for(let j=0; j<rows; j++) {
+                    grid[i][j] = Math.random() > (1 - config.grid.density) ? 1 : 0;
+                }
+            }
+        }
+
+        function runGameOfLife() {
+            // Draw
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.2)'; // Fade effect
+            if(!config.grid.fade) ctx.fillStyle = 'rgba(5, 5, 5, 1)';
+            ctx.fillRect(0,0,width,height);
+
+            let next = grid.map(arr => [...arr]);
+
+            for(let x=0; x<cols; x++){
+                for(let y=0; y<rows; y++){
+                    let state = grid[x][y];
+                    
+                    // Count neighbors
+                    let sum = 0;
+                    let neighbors = countNeighbors(grid, x, y);
+
+                    // Rules
+                    if (state > 0 && (neighbors < 2 || neighbors > 3)) next[x][y] = 0;
+                    else if (state === 0 && neighbors === 3) next[x][y] = 1;
+                    else next[x][y] = state; // Persist (or age logic could go here)
+
+                    // Render alive cells
+                    if(grid[x][y] > 0) {
+                        let hue = (x * y) % 60 + 100; // Greenish
+                        if (config.grid.colorInfo === 'Age Based') hue = 160;
+                        
+                        ctx.shadowBlur = 10;
+                        ctx.shadowColor = `hsl(${hue}, 100%, 50%)`;
+                        ctx.fillStyle = `hsl(${hue}, 100%, 50%)`;
+                        ctx.fillRect(x*cellSize, y*cellSize, cellSize-1, cellSize-1);
+                        ctx.shadowBlur = 0;
+                    }
+                }
+            }
+
+            // Mouse Interaction (Paint)
+            if(mouse.down && mouse.x > 0) {
+                let mx = Math.floor(mouse.x / cellSize);
+                let my = Math.floor(mouse.y / cellSize);
+                // Paint a brush
+                for(let i=-2; i<=2; i++){
+                    for(let j=-2; j<=2; j++){
+                        let col = (mx+i+cols)%cols;
+                        let row = (my+j+rows)%rows;
+                        next[col][row] = 1;
+                    }
+                }
+            }
+
+            grid = next;
+        }
+
+        function countNeighbors(grid, x, y) {
+            let sum = 0;
+            for(let i=-1; i<2; i++){
+                for(let j=-1; j<2; j++){
+                    let col = (x + i + cols) % cols;
+                    let row = (y + j + rows) % rows;
+                    if(grid[col][row] > 0) sum++;
+                }
+            }
+            sum -= (grid[x][y] > 0 ? 1 : 0);
+            return sum;
+        }
+
+        // --- Main Loop ---
+
+        let frameCount = 0;
+
+        function animate() {
+            animationId = requestAnimationFrame(animate);
+
+            if (mode === 'boids') {
+                ctx.fillStyle = '#050505'; // Hard clear for crisp boids
+                ctx.fillRect(0,0,width,height);
+                
+                for(let boid of particles) {
+                    boid.flock(particles);
+                    boid.update();
+                    boid.show();
+                }
+            } else if (mode === 'swarm') {
+                // Trail effect
+                ctx.fillStyle = 'rgba(5, 5, 5, 0.15)'; 
+                ctx.fillRect(0,0,width,height);
+                
+                for(let p of particles) {
+                    p.update();
+                    p.show();
+                }
+            } else if (mode === 'grid') {
+                frameCount++;
+                if (frameCount % Math.max(1, (11 - config.grid.speed)) === 0) {
+                    runGameOfLife();
+                }
+            }
+        }
+
+        // --- UI & Control Logic ---
+
+        function setMode(newMode) {
+            mode = newMode;
+            
+            // Update Buttons
+            document.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`btn-${newMode}`).classList.add('active');
+
+            // Reset Canvas
+            ctx.fillStyle = '#050505';
+            ctx.fillRect(0,0,width,height);
+
+            // Re-init logic
+            if(mode === 'boids') {
+                renderControls('boids');
+                initBoids();
+            } else if (mode === 'swarm') {
+                renderControls('swarm');
+                initSwarm();
+            } else if (mode === 'grid') {
+                renderControls('grid');
+                initGrid();
+            }
+        }
+
+        function createSlider(label, obj, key, min, max, step) {
+            const div = document.createElement('div');
+            div.className = 'flex flex-col mb-4';
+            div.innerHTML = `
+                <div class="flex justify-between mb-1">
+                    <label class="text-xs text-gray-400 font-mono">${label}</label>
+                    <span class="text-xs text-indigo-300 font-bold" id="val-${key}">${obj[key]}</span>
+                </div>
+                <input type="range" min="${min}" max="${max}" step="${step}" value="${obj[key]}" 
+                    class="slider-track slider-thumb"
+                    oninput="updateConfig('${key}', this.value)">
+            `;
+            
+            // Attach temporary method to window for cleaner HTML
+            window.currentConfigObj = obj;
+            window.updateConfig = (k, v) => {
+                window.currentConfigObj[k] = parseFloat(v);
+                document.getElementById(`val-${k}`).innerText = v;
+                
+                // Live updates for counts
+                if(k === 'count') {
+                    if (mode === 'boids') initBoids();
+                    if (mode === 'swarm') initSwarm();
+                }
+            };
+            
+            return div;
+        }
+
+        function renderControls(activeMode) {
+            const container = document.getElementById('dynamic-controls');
+            container.innerHTML = '';
+
+            if (activeMode === 'boids') {
+                container.appendChild(createSlider('Count', config.boids, 'count', 50, 600, 10));
+                container.appendChild(createSlider('Separation', config.boids, 'separation', 0, 3, 0.1));
+                container.appendChild(createSlider('Alignment', config.boids, 'alignment', 0, 3, 0.1));
+                container.appendChild(createSlider('Cohesion', config.boids, 'cohesion', 0, 3, 0.1));
+                container.appendChild(createSlider('Speed', config.boids, 'speed', 1, 10, 0.5));
+            } else if (activeMode === 'swarm') {
+                container.appendChild(createSlider('Particle Count', config.swarm, 'count', 500, 3000, 100));
+                container.appendChild(createSlider('Gravity', config.swarm, 'gravity', 0.01, 1.0, 0.01));
+                container.appendChild(createSlider('Friction', config.swarm, 'friction', 0.80, 0.99, 0.001));
+            } else if (activeMode === 'grid') {
+                container.appendChild(createSlider('Sim Speed', config.grid, 'speed', 1, 10, 1));
+                container.appendChild(createSlider('Density', config.grid, 'density', 0.1, 0.9, 0.05));
+                
+                const btn = document.createElement('button');
+                btn.className = 'w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded text-xs font-bold text-white transition mt-2';
+                btn.innerText = 'RESET GRID';
+                btn.onclick = initGrid;
+                container.appendChild(btn);
+            }
+        }
+
+        function toggleControls() {
+            const el = document.getElementById('controls-panel');
+            el.classList.toggle('hidden');
+        }
+
+        function dismissIntro() {
+            const el = document.getElementById('intro-overlay');
+            el.style.opacity = '0';
+            setTimeout(() => el.style.display = 'none', 500);
+            
+            // Start audio or complex logic here if needed
+        }
+
+        // --- Initialization ---
+        resize();
+        renderControls('boids');
+        initBoids();
+        animate();
+
+    </script>
+</body>
+</html>
